@@ -16,6 +16,8 @@ A running list of features to consider for `polars-llm`. Ordered roughly by valu
 - Configurable error handling: `on_error="null" | "raise"` with a `UserWarning` when failures are silently nulled.
 - Optional provider extras: `polars-llm[openai]`, `[anthropic]`, `[gemini]`, `[all]` so the base install stays light.
 - Provider-agnostic verbs: pass any preconfigured LangChain chat or embeddings instance to `chat` / `achat` or `embed` / `aembed`; provider verbs remain constructor conveniences and also accept `client=`.
+- Mistral and Ollama chat and embedding constructors through `provider=` on the generic verbs.
+- OpenAI, Gemini, Microsoft Foundry, and System One decision adapters through `decision` / `adecision`.
 - `**model_kwargs` pass-through (temperature, max_tokens, timeout, base_url, …).
 - Cosine similarity helper (`pl.col("a").llm.cosine(pl.col("b"))`) that lowers to native Polars arithmetic — no API call.
 - ANN top-K join via `df.ann.knn(other, on="vector", k=5)`, with brute-force NumPy default and optional `usearch` backend (`polars-llm[ann]`). Supports `cosine` / `ip` / `l2`, flat or list-of-struct output.
@@ -24,10 +26,9 @@ A running list of features to consider for `polars-llm`. Ordered roughly by valu
 
 ### More providers
 
-- **Ollama (local)** — `ChatOllama` and `OllamaEmbeddings` from `langchain-ollama`. Big win for offline / dev workflows. Tiny add: register `ollama`/`aollama`/`ollama_embed`/… in `_make_chat`/`_make_embed` and a new `[ollama]` extra.
 - **AWS Bedrock** — `ChatBedrockConverse` and `BedrockEmbeddings` from `langchain-aws`. Same pattern, plus a note about IAM auth.
 - **Azure OpenAI** — already reachable via `client=AzureChatOpenAI(...)`, but a first-class `azure_openai` verb that forwards `azure_endpoint`/`api_version`/`deployment_name` would be friendlier.
-- **Mistral** (`langchain-mistralai`), **Cohere** (`langchain-cohere`), **HuggingFace** (`langchain-huggingface`).
+- **Cohere** (`langchain-cohere`), **HuggingFace** (`langchain-huggingface`).
 - **Voyage AI embeddings** — closes the Anthropic-side gap (Anthropic recommends Voyage for embeddings) via `langchain-voyageai`.
 
 ### Multimodal inputs

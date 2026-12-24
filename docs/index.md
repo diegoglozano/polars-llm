@@ -1,6 +1,6 @@
 ---
 title: polars-llm — LLM and embedding calls from Polars DataFrames
-description: Call chat, TypeSafe decision, and embedding models from a Polars DataFrame using native Polars expressions.
+description: Call chat, decision, and embedding models from a Polars DataFrame using native Polars expressions.
 ---
 
 # polars-llm
@@ -10,7 +10,7 @@ description: Call chat, TypeSafe decision, and embedding models from a Polars Da
 [![Build status](https://img.shields.io/github/actions/workflow/status/diegoglozano/polars-llm/main.yml?branch=main)](https://github.com/diegoglozano/polars-llm/actions/workflows/main.yml?query=branch%3Amain)
 [![License](https://img.shields.io/github/license/diegoglozano/polars-llm)](https://github.com/diegoglozano/polars-llm/blob/main/LICENSE)
 
-**Call chat, TypeSafe decision, and embedding models from a [Polars](https://pola.rs) DataFrame, one row at a time, using native Polars expressions.**
+**Call chat, decision, and embedding models from a [Polars](https://pola.rs) DataFrame, one row at a time, using native Polars expressions.**
 
 `polars-llm` registers an `.llm` namespace on Polars expressions so you can call any [LangChain](https://python.langchain.com/)-supported chat model or embedding model on every row of a DataFrame — synchronously or asynchronously — and pipe the responses straight back into your data pipeline.
 
@@ -21,7 +21,7 @@ import polars_llm  # noqa: F401  — registers the `.llm` namespace
 (
     pl.DataFrame({"user_prompt": ["Summarise polars in one sentence."]})
       .with_columns(
-          pl.col("user_prompt").llm.openai(model="gpt-4o-mini").alias("answer")
+          pl.col("user_prompt").llm.openai(model="gpt-6-luna").alias("answer")
       )
 )
 ```
@@ -33,7 +33,7 @@ import polars_llm  # noqa: F401  — registers the `.llm` namespace
 - **Provider-agnostic clients** — `chat` / `achat` and `embed` / `aembed` accept any LangChain-compatible client.
 - **Per-row prompts and system messages** — every argument can be a Polars expression.
 - **Structured outputs** — pass a Pydantic schema as `schema=` and get a struct column back.
-- **Typed decisions** — run TypeSafe `Choice`, `Score`, and `Noul` questions together and get probabilities and confidence as nested structs.
+- **Typed decisions** — run `Choice`, `Score`, and `Noul` questions with OpenAI, Gemini, Microsoft Foundry, System One, or TypeSafe.
 - **Embeddings** — `openai_embed` and `gemini_embed` return `List[Float64]` columns.
 - **Vector search** — compare vectors in an expression or run a top-K nearest-neighbor join between DataFrames.
 - **Powered by [LangChain](https://python.langchain.com/)**.
@@ -46,7 +46,7 @@ Python 3.10 or newer is required. Python 3.9 is no longer supported.
 pip install "polars-llm[openai]"
 ```
 
-Choose a different extra for Anthropic, Gemini, TypeSafe, or nearest-neighbor search. See [Getting started](getting-started.md#install-a-provider) for all installation options and environment variables.
+See [Getting started](getting-started.md#install-a-provider) for provider extras and credentials.
 
 ## Quickstart
 
@@ -59,25 +59,20 @@ import polars_llm  # noqa: F401
 df = (
     pl.DataFrame({"user_prompt": ["Capital of Spain?", "Capital of France?"]})
       .with_columns(
-          pl.col("user_prompt").llm.openai(model="gpt-4o-mini").alias("answer")
+          pl.col("user_prompt").llm.openai(model="gpt-6-luna").alias("answer")
       )
 )
 ```
 
 The result is an ordinary DataFrame with a new `answer` column. From there it can be filtered, joined, grouped, or written with the rest of your Polars pipeline.
 
-### Any LangChain-compatible provider
+### Built-in providers and custom clients
 
-Use the generic verbs when a provider does not have a dedicated convenience
-method:
+Use `provider=` and `model=` for a built-in constructor or pass a preconfigured LangChain client with `client=`.
 
 ```python
-from langchain_ollama import ChatOllama
-
-chat = ChatOllama(model="llama3.2")
-
 df.with_columns(
-    pl.col("user_prompt").llm.chat(client=chat).alias("answer")
+    pl.col("user_prompt").llm.chat(provider="ollama", model="qwen3.5:9b").alias("answer")
 )
 ```
 

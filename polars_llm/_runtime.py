@@ -67,7 +67,16 @@ def _coerce_chat_content(response: Any) -> str | dict | None:
     if response is None:
         return None
     if hasattr(response, "content"):
-        return str(response.content)
+        content = response.content
+        if isinstance(content, list):
+            text = []
+            for block in content:
+                if isinstance(block, str):
+                    text.append(block)
+                elif isinstance(block, dict) and block.get("type") == "text" and isinstance(block.get("text"), str):
+                    text.append(block["text"])
+            return "".join(text)
+        return str(content)
     if hasattr(response, "model_dump"):
         return response.model_dump()
     if isinstance(response, dict):
