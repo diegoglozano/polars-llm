@@ -27,7 +27,7 @@ reviews = pl.DataFrame(
 translated = reviews.with_columns(
     pl.format("Translate into {}: {}", "language", "review")
     .llm.openai(
-        model="gpt-4o-mini",
+        model="gpt-6-luna",
         system="Translate accurately. Return only the translation.",
     )
     .alias("translation")
@@ -49,7 +49,7 @@ requests = pl.DataFrame(
 result = requests.with_columns(
     pl.col("prompt")
     .llm.openai(
-        model="gpt-4o-mini",
+        model="gpt-6-luna",
         system=pl.col("instructions"),
     )
     .alias("explanation")
@@ -85,7 +85,7 @@ result = (
     messages.with_columns(
         pl.col("message")
         .llm.openai(
-            model="gpt-4o-mini",
+            model="gpt-6-luna",
             schema=Ticket,
             system="Extract support-ticket fields.",
         )
@@ -105,7 +105,7 @@ Async-prefixed methods process rows concurrently. Use `max_concurrency` to limit
 result = messages.with_columns(
     pl.col("message")
     .llm.aopenai(
-        model="gpt-4o-mini",
+        model="gpt-6-luna",
         max_concurrency=10,
     )
     .alias("answer")
@@ -126,7 +126,7 @@ For batch jobs, metadata mode keeps successful rows and records per-row failures
 result = messages.with_columns(
     pl.col("message")
     .llm.aopenai(
-        model="gpt-4o-mini",
+        model="gpt-6-luna",
         max_concurrency=10,
         retries=3,
         backoff=0.5,
@@ -254,7 +254,7 @@ from langchain_openai import ChatOpenAI
 
 
 client = ChatOpenAI(
-    model="gpt-4o-mini",
+    model="gpt-6-luna",
     timeout=30,
     max_retries=2,
 )

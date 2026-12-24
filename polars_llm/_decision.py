@@ -1,9 +1,4 @@
-"""TypeSafe System One execution and Polars result shaping.
-
-This module deliberately does not import :mod:`typesafe_sdk`.  The SDK is an
-optional dependency and clients are constructed in :mod:`polars_llm.llm` only
-when a TypeSafe expression is used.
-"""
+"""Batch execution and Polars result shaping for typed decisions."""
 
 from __future__ import annotations
 
@@ -17,6 +12,8 @@ import polars as pl
 
 from ._runtime import OnError, _hashable, _warn_silent_errors
 
+PrepareDecision = Callable[[Any], Callable[[], Any]]
+
 
 def _value(obj: Any, name: str, default: Any = None) -> Any:
     if isinstance(obj, Mapping):
@@ -28,7 +25,7 @@ def _question_type(question: Any) -> str:
     question_type = _value(question, "type")
     if question_type not in {"noul", "choice", "score"}:
         raise ValueError(
-            "polars-llm: each TypeSafe question must have type 'noul', 'choice', or 'score'",
+            "polars-llm: each decision question must have type 'noul', 'choice', or 'score'",
         )
     return question_type
 
@@ -37,7 +34,7 @@ def _criteria(question: Any) -> Any:
     return _value(question, "criteria")
 
 
-def typesafe_answers_dtype(questions: Mapping[str, Any]) -> pl.Struct:
+def decision_answers_dtype(questions: Mapping[str, Any]) -> pl.Struct:
     """Build the stable nested Struct dtype implied by a question mapping."""
     if not questions:
         raise ValueError("polars-llm: `questions` must not be empty")
@@ -165,19 +162,21 @@ def _error_result(start: float, exc: Exception) -> dict[str, Any]:
     }
 
 
-def _typesafe_one_sync(
-    client: Any,
+def _decision_one_sync(
+    prepare: PrepareDecision,
     state: Any,
     questions: Mapping[str, Any],
-    model: str | None,
     retries: int,
     backoff: float,
 ) -> dict[str, Any]:
     attempt = 0
     start = time.monotonic()
+    request = None
     while True:
         try:
-            response = client.system_one(state=state, questions=questions, model=model)
+            if request is None:
+                request = prepare(state)
+            response = request()
             result = _normalise_response(response, questions)
             result.update(elapsed_ms=(time.monotonic() - start) * 1000, error=None)
             return result
@@ -191,12 +190,11 @@ def _typesafe_one_sync(
             return _error_result(start, exc)
 
 
-def typesafe_batch_sync(
-    client: Any,
+def decision_batch_sync(
+    prepare: PrepareDecision,
     states: list[Any],
     *,
     questions: Mapping[str, Any],
-    model: str | None,
     retries: int,
     backoff: float,
     cache: bool,
@@ -208,28 +206,30 @@ def typesafe_batch_sync(
         if cache and key in memo:
             results.append(memo[key])
             continue
-        result = _typesafe_one_sync(client, state, questions, model, retries, backoff)
+        result = _decision_one_sync(prepare, state, questions, retries, backoff)
         if cache:
             memo[key] = result
         results.append(result)
     return results
 
 
-async def _typesafe_one_async(
-    client: Any,
+async def _decision_one_async(
+    prepare: PrepareDecision,
     semaphore: asyncio.Semaphore | None,
     state: Any,
     questions: Mapping[str, Any],
-    model: str | None,
     retries: int,
     backoff: float,
 ) -> dict[str, Any]:
     async def _go() -> dict[str, Any]:
         attempt = 0
         start = time.monotonic()
+        request = None
         while True:
             try:
-                response = await client.system_one(state=state, questions=questions, model=model)
+                if request is None:
+                    request = prepare(state)
+                response = await request()
                 result = _normalise_response(response, questions)
                 result.update(elapsed_ms=(time.monotonic() - start) * 1000, error=None)
                 return result
@@ -248,12 +248,11 @@ async def _typesafe_one_async(
         return await _go()
 
 
-async def typesafe_batch_async(
-    client: Any,
+async def decision_batch_async(
+    prepare: PrepareDecision,
     states: list[Any],
     *,
     questions: Mapping[str, Any],
-    model: str | None,
     retries: int,
     backoff: float,
     max_concurrency: int | None,
@@ -273,14 +272,12 @@ async def typesafe_batch_async(
             unique_indices[key] = len(order)
         order.append(index)
 
-    tasks = [
-        _typesafe_one_async(client, semaphore, states[index], questions, model, retries, backoff) for index in order
-    ]
+    tasks = [_decision_one_async(prepare, semaphore, states[index], questions, retries, backoff) for index in order]
     unique_results = await asyncio.gather(*tasks)
     return [unique_results[result_index[index]] for index in range(len(states))]
 
 
-def typesafe_results_to_series(
+def decision_results_to_series(
     results: list[dict[str, Any]],
     *,
     answers_dtype: pl.Struct,
@@ -314,7 +311,7 @@ def typesafe_results_to_series(
     return pl.Series(output, dtype=answers_dtype)
 
 
-def typesafe_map_batches(
+def decision_map_batches(
     state_expr: pl.Expr,
     runner: Callable[[list[Any]], list[dict[str, Any]]],
     *,
@@ -322,7 +319,7 @@ def typesafe_map_batches(
     with_metadata: bool,
     on_error: OnError,
 ) -> pl.Expr:
-    answers_dtype = typesafe_answers_dtype(questions)
+    answers_dtype = decision_answers_dtype(questions)
     if with_metadata:
         return_dtype: Any = pl.Struct(
             {
@@ -338,8 +335,8 @@ def typesafe_map_batches(
         return_dtype = answers_dtype
 
     def _batch(series: pl.Series) -> pl.Series:
-        return typesafe_results_to_series(
-            runner(series.to_list()),
+        return decision_results_to_series(
+            runner(series.to_list()) if len(series) else [],
             answers_dtype=answers_dtype,
             with_metadata=with_metadata,
             on_error=on_error,

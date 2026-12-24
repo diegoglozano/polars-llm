@@ -15,6 +15,7 @@ import warnings
 from collections.abc import Callable
 from typing import Any
 
+import httpx
 import polars as pl
 import pytest
 from langchain_core.embeddings import Embeddings
@@ -175,6 +176,84 @@ def test_generic_chat_uses_compatible_client() -> None:
 
     assert out["r"].to_list() == ["generic:hello", "generic:world"]
     assert len(fake.calls) == 2
+
+
+def test_chat_provider_preserves_text_from_reasoning_model(monkeypatch: pytest.MonkeyPatch) -> None:
+    class ReasoningChat:
+        def invoke(self, messages: list[BaseMessage]) -> AIMessage:
+            return AIMessage(
+                content=[
+                    {"type": "reasoning", "reasoning": "intermediate reasoning"},
+                    {"type": "text", "text": "Final answer for "},
+                    messages[-1].content,
+                ]
+            )
+
+    def make_chat(**kwargs: Any) -> ReasoningChat:
+        assert kwargs == {"model": "mistral-5-flash", "timeout": 12}
+        return ReasoningChat()
+
+    monkeypatch.setattr(_llm_module, "ChatMistralAI", make_chat)
+    df = pl.DataFrame({"prompt": ["hello"]})
+    assert (
+        df.select(
+            pl.col("prompt").llm.chat(
+                provider="mistral",
+                model="mistral-5-flash",
+                timeout=12,
+                on_error="raise",
+            )
+        ).item()
+        == "Final answer for hello"
+    )
+
+
+def test_aembed_constructs_ollama_client(monkeypatch: pytest.MonkeyPatch) -> None:
+    def make_embedder(**kwargs: Any) -> CallbackEmbeddings:
+        assert kwargs == {"model": "nomic-embed-text", "base_url": "http://localhost:11434"}
+        return CallbackEmbeddings()
+
+    monkeypatch.setattr(_llm_module, "OllamaEmbeddings", make_embedder)
+    df = pl.DataFrame({"text": ["hello"]})
+    result = df.select(
+        pl.col("text").llm.aembed(
+            provider="ollama",
+            model="nomic-embed-text",
+            base_url="http://localhost:11434",
+        )
+    )
+    assert result["text"].to_list() == [[5.0, 0.0, 0.0]]
+
+
+def test_meta_chat_uses_muse_endpoint_and_credentials(monkeypatch: pytest.MonkeyPatch) -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert str(request.url) == "https://api.meta.ai/v1/chat/completions"
+        assert request.headers["Authorization"] == "Bearer meta-test"
+        payload = json.loads(request.content)
+        assert payload["model"] == "muse-spark-1.3"
+        assert payload["messages"] == [{"role": "user", "content": "Hello"}]
+        return httpx.Response(
+            200,
+            json={
+                "id": "test",
+                "model": "muse-spark-1.3",
+                "choices": [{"index": 0, "message": {"role": "assistant", "content": "Hi"}, "finish_reason": "stop"}],
+            },
+        )
+
+    monkeypatch.setenv("MODEL_API_KEY", "meta-test")
+    monkeypatch.setenv("OPENAI_API_KEY", "openai-test")
+    frame = pl.DataFrame({"prompt": ["Hello"]})
+    with httpx.Client(transport=httpx.MockTransport(handler)) as transport:
+        result = frame.select(
+            pl.col("prompt").llm.chat(
+                provider="meta",
+                model="muse-spark-1.3",
+                http_client=transport,
+                on_error="raise",
+            )
+        )
+    assert result.item() == "Hi"
 
 
 def test_generic_achat_uses_compatible_client() -> None:
